@@ -1,0 +1,578 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>배드민턴 클럽 스마트 재무장부</title>
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- SheetJS for Excel Parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        body { background-color: #f4f7f6; font-family: 'Malgun Gothic', sans-serif; }
+        .header-bg { background-color: #0d6efd; color: white; padding: 20px 0; border-radius: 0 0 15px 15px; margin-bottom: 30px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 8px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .table th { background-color: #f8f9fa; }
+        .badge-income { background-color: #198754; }
+        .badge-expense { background-color: #dc3545; }
+        .nav-pills .nav-link { font-weight: bold; color: #495057; margin: 0 2px; }
+        .nav-pills .nav-link.active { background-color: #0d6efd; color: white; }
+        .check-month { width: 1.5em; height: 1.5em; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div class="container-fluid header-bg text-center">
+        <h2>🏸 배드민턴 클럽 스마트 재무장부</h2>
+        <p class="mb-0">카카오뱅크 내역 업로드만으로 월회비, 가입비, 지출내역을 자동 정산하세요!</p>
+    </div>
+
+    <div class="container-fluid px-4">
+        <!-- 탭 네비게이션 -->
+        <ul class="nav nav-pills mb-4 justify-content-center flex-wrap" id="mainTab" role="tablist">
+            <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#dashboard" type="button">📊 대시보드</button></li>
+            <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#tournament" type="button">🏆 대회비 내역</button></li>
+            <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#members" type="button">👥 회원별 납부</button></li>
+            <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#monthly" type="button">📅 월별 회비(체크)</button></li>
+            <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#upload" type="button">📁 엑셀 업로드</button></li>
+            <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#transactions" type="button">📝 전체 입출금</button></li>
+        </ul>
+
+        <div class="tab-content" id="mainTabContent">
+            
+            <!-- 1. 대시보드 -->
+            <div class="tab-pane fade show active" id="dashboard">
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="card p-4 text-center border-start border-primary border-5">
+                            <h5 class="text-muted">클럽 총 잔액</h5>
+                            <h2 class="text-primary fw-bold" id="dashTotalBalance">0원</h2>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card p-4 text-center border-start border-success border-5">
+                            <h5 class="text-muted">총 수입 (입금 누적)</h5>
+                            <h2 class="text-success fw-bold" id="dashTotalIncome">0원</h2>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card p-4 text-center border-start border-danger border-5">
+                            <h5 class="text-muted">총 지출 (출금 누적)</h5>
+                            <h2 class="text-danger fw-bold" id="dashTotalExpense">0원</h2>
+                        </div>
+                    </div>
+                </div>
+                <div class="row mt-2">
+                    <div class="col-12">
+                        <div class="card p-4 bg-white">
+                            <h5>💡 업데이트 내역 및 가이드</h5>
+                            <ol class="mb-0 mt-3" style="line-height: 1.8;">
+                                <li><strong>대회비 전용 탭:</strong> 입출금 내역 중 '대회' 단어가 포함된 내역만 따로 모아볼 수 있습니다.</li>
+                                <li><strong>월별 회비 체크박스:</strong> 회원의 월회비 입금이 확인되면 해당 결제월에 자동으로 체크됩니다. (총무님이 직접 클릭해서 수정/수동체크도 가능합니다!)</li>
+                                <li><strong>회원 납부 세분화:</strong> 가입비, 시협회비, 연회비, 행사찬조금으로 분류가 강화되었습니다.</li>
+                                <li><strong>[엑셀 업로드]</strong> 탭에서 카카오뱅크 엑셀 파일을 올리면 이 모든 것이 자동 계산됩니다.</li>
+                            </ol>
+                            <hr>
+                            <div class="text-end">
+                                <button class="btn btn-outline-danger btn-sm" onclick="clearData()">⚠️ 전체 데이터 초기화</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. 대회비 내역 (신규) -->
+            <div class="tab-pane fade" id="tournament">
+                <div class="card p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-4">
+                        <h4 class="mb-0 text-primary">🏆 대회비 전용 입출금 내역</h4>
+                    </div>
+                    <div class="row mb-4">
+                        <div class="col-md-6">
+                            <div class="p-3 bg-success bg-opacity-10 rounded border border-success border-opacity-25 text-center">
+                                <h6 class="text-success mb-1">대회 수입(입금) 총액</h6>
+                                <h4 class="fw-bold mb-0 text-success" id="tourneyIncomeTotal">0원</h4>
+                            </div>
+                        </div>
+                        <div class="col-md-6 mt-3 mt-md-0">
+                            <div class="p-3 bg-danger bg-opacity-10 rounded border border-danger border-opacity-25 text-center">
+                                <h6 class="text-danger mb-1">대회 지출(출금) 총액</h6>
+                                <h4 class="fw-bold mb-0 text-danger" id="tourneyExpenseTotal">0원</h4>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped table-hover border">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th>거래일시</th>
+                                    <th>내용</th>
+                                    <th class="text-end">입금액(수입)</th>
+                                    <th class="text-end">출금액(지출)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tournamentTableBody">
+                                <!-- JS Render -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. 회원 관리 (수정) -->
+            <div class="tab-pane fade" id="members">
+                <div class="card p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap">
+                        <h4 class="mb-0 text-primary">회원별 납부 현황</h4>
+                        <div class="input-group mt-2 mt-md-0" style="width: 350px;">
+                            <input type="text" id="newMemberName" class="form-control" placeholder="새 회원 이름 입력 (예: 홍길동)">
+                            <button class="btn btn-primary" onclick="addMember()">+ 등록</button>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle text-center border">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>회원명</th>
+                                    <th>가입비</th>
+                                    <th>시협회비</th>
+                                    <th>연회비</th>
+                                    <th>행사찬조금</th>
+                                    <th>관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="memberTableBody">
+                                <!-- JS Render -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. 월별 회비 체크박스 (신규) -->
+            <div class="tab-pane fade" id="monthly">
+                <div class="card p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h4 class="mb-0 text-primary">📅 월별 회비 미납 현황</h4>
+                        <small class="text-muted">✓ 엑셀 업로드 시 입금된 월(月)에 맞춰 자동 체크됩니다. 수동으로 클릭하여 변경할 수도 있습니다.</small>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover table-bordered align-middle text-center">
+                            <thead class="table-secondary">
+                                <tr>
+                                    <th style="min-width: 100px;">회원명</th>
+                                    <th>1월</th><th>2월</th><th>3월</th><th>4월</th><th>5월</th><th>6월</th>
+                                    <th>7월</th><th>8월</th><th>9월</th><th>10월</th><th>11월</th><th>12월</th>
+                                </tr>
+                            </thead>
+                            <tbody id="monthlyTableBody">
+                                <!-- JS Render -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. 업로드 -->
+            <div class="tab-pane fade" id="upload">
+                <div class="card p-5 text-center">
+                    <div class="mb-4">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" fill="#0d6efd" class="bi bi-file-earmark-excel" viewBox="0 0 16 16">
+                            <path d="M5.884 6.68a.5.5 0 1 0-.768.64L7.349 10l-2.233 2.68a.5.5 0 0 0 .768.64L8 10.781l2.116 2.54a.5.5 0 0 0 .768-.641L8.651 10l2.233-2.68a.5.5 0 0 0-.768-.64L8 9.219l-2.116-2.54z"/>
+                            <path d="M14 14V4.5L9.5 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2zM9.5 3A1.5 1.5 0 0 0 11 4.5h2V14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h5.5v2z"/>
+                        </svg>
+                    </div>
+                    <h4 class="mb-3">카카오뱅크 엑셀 업로드</h4>
+                    <p class="text-muted mb-4">카카오뱅크에서 다운로드한 입출금내역 엑셀 파일을 그대로 올려주세요.<br>업로드 즉시 자동분류 알고리즘이 적용됩니다.</p>
+                    <input type="file" id="excelUpload" class="form-control form-control-lg mx-auto shadow-sm" style="max-width: 500px;" accept=".xlsx, .xls">
+                    <div id="uploadStatus" class="mt-4"></div>
+                </div>
+            </div>
+
+            <!-- 6. 전체 내역 -->
+            <div class="tab-pane fade" id="transactions">
+                <div class="card p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap">
+                        <h4 class="mb-0">전체 입출금 상세 내역</h4>
+                        <span class="text-muted" id="txCountBadge">총 0건</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped table-hover border">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th>거래일시</th>
+                                    <th>내용 (보낸분/받는분/적요)</th>
+                                    <th class="text-center">자동 분류</th>
+                                    <th class="text-end">입금액(수입)</th>
+                                    <th class="text-end">출금액(지출)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="transactionTableBody">
+                                <!-- JS Render -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        const defaultMembers = [
+            '강경숙', '강효정', '고동헌', '고영숙', '고희원', '공용숙', '김기덕', '김남우', '김린영', '김성합', 
+            '김용숙', '김운중', '김인호', '김정진', '김창윤', '도경수', '류재화', '민태홍', '박순애', '백대현', 
+            '서기원', '손영찬', '손효동', '손후익', '신용운', '신인수', '신희정', '안진매', '유병주', '윤명규', 
+            '이문학', '이미정', '이부형', '이수은', '이인근', '이희장', '임지한', '장규호', '장은진', '장화열', 
+            '전은귀', '정경아', '정기모', '정성관', '정재언', '정주희', '조수연', '조승태', '최광희', '최원빈', 
+            '최재봉', '홍주란'
+        ];
+
+        let state = {
+            members: [...defaultMembers],
+            transactions: [],
+            monthlyChecks: {} // { "홍길동": { 1: true, 2: false } }
+        };
+
+        function loadData() {
+            const saved = localStorage.getItem('badminton_club_data_v5');
+            if (saved) {
+                let parsed = JSON.parse(saved);
+                if (!parsed.members || parsed.members.length === 0) {
+                    parsed.members = [...defaultMembers];
+                }
+                if (!parsed.monthlyChecks) parsed.monthlyChecks = {};
+                state = parsed;
+            }
+            updateAllViews();
+        }
+
+        function saveData() {
+            localStorage.setItem('badminton_club_data_v5', JSON.stringify(state));
+            updateAllViews();
+        }
+
+        function clearData() {
+            if(confirm("정말 모든 회원 정보와 입출금 내역, 체크 현황을 삭제하시겠습니까? (복구 불가)")) {
+                state = { members: [...defaultMembers], transactions: [], monthlyChecks: {} };
+                saveData();
+                alert("초기화 되었습니다.");
+            }
+        }
+
+        function updateAllViews() {
+            renderMembers();
+            renderMonthly();
+            renderTournament();
+            renderTransactions();
+            updateDashboard();
+        }
+
+        function addMember() {
+            const nameInput = document.getElementById('newMemberName');
+            const name = nameInput.value.trim();
+            if (name && !state.members.includes(name)) {
+                state.members.push(name);
+                state.monthlyChecks[name] = {};
+                nameInput.value = '';
+                saveData();
+            } else if (state.members.includes(name)) {
+                alert("이미 등록된 회원입니다.");
+            }
+        }
+
+        function removeMember(name) {
+            if(confirm(`${name} 회원을 삭제하시겠습니까?`)) {
+                state.members = state.members.filter(m => m !== name);
+                delete state.monthlyChecks[name];
+                saveData();
+            }
+        }
+
+        // 체크박스 수동 토글 시 저장
+        function toggleMonth(member, month, isChecked) {
+            if(!state.monthlyChecks[member]) state.monthlyChecks[member] = {};
+            state.monthlyChecks[member][month] = isChecked;
+            localStorage.setItem('badminton_club_data_v5', JSON.stringify(state));
+        }
+
+        document.getElementById('excelUpload').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const status = document.getElementById('uploadStatus');
+            status.innerHTML = `<span class="spinner-border spinner-border-sm text-primary"></span> 엑셀 분석 중입니다...`;
+
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                try {
+                    const data = new Uint8Array(evt.target.result);
+                    const workbook = XLSX.read(data, {type: 'array'});
+                    const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const json = XLSX.utils.sheet_to_json(worksheet, {header: 1, raw: false});
+                    
+                    const result = processBankData(json);
+                    
+                    if (result.error) {
+                        status.innerHTML = `<div class="alert alert-danger shadow-sm">❌ <strong>오류:</strong> ${result.error}</div>`;
+                    } else if (result.added > 0) {
+                        status.innerHTML = `<div class="alert alert-success fw-bold shadow-sm">✅ 총 ${result.added}건의 새로운 내역이 반영되었습니다!<br><small>상단 탭에서 결과를 확인하세요.</small></div>`;
+                    } else {
+                        status.innerHTML = `<div class="alert alert-warning shadow-sm">⚠️ 인식된 <strong>새로운 내역이 0건</strong>입니다.<br><small>(중복 내역이거나 양식 데이터가 비어있습니다.)</small></div>`;
+                    }
+                } catch(error) {
+                    console.error(error);
+                    status.innerHTML = `<div class="alert alert-danger shadow-sm">❌ 파일을 읽는 중 알 수 없는 오류가 발생했습니다.</div>`;
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        function processBankData(rows) {
+            let headerIdx = -1;
+            for(let i=0; i<Math.min(30, rows.length); i++) {
+                if(rows[i] && rows[i].some(cell => String(cell||'').includes('거래일시') || String(cell||'').includes('일자'))) {
+                    headerIdx = i; break;
+                }
+            }
+
+            if(headerIdx === -1) {
+                return { error: "카카오뱅크 양식을 인식할 수 없습니다. '거래일시' 열을 찾지 못했습니다." };
+            }
+
+            const headers = rows[headerIdx];
+            
+            const colIdx = {
+                date: headers.findIndex(h => { const s = String(h||''); return s.includes('거래일시') || s.includes('일자'); }),
+                content1: headers.findIndex(h => { const s = String(h||''); return s === '내용' || s.includes('적요') || s.includes('보낸사람'); }),
+                content2: headers.findIndex(h => { const s = String(h||''); return s.includes('메모') || s.includes('받는사람'); }),
+                amount: headers.findIndex(h => { const s = String(h||''); return s.includes('거래금액'); }), 
+                deposit: headers.findIndex(h => { const s = String(h||''); return s.includes('입금액') && !s.includes('거래금액'); }), 
+                withdraw: headers.findIndex(h => { const s = String(h||''); return s.includes('출금액') && !s.includes('거래금액'); }) 
+            };
+
+            if (colIdx.amount === -1 && (colIdx.deposit === -1 || colIdx.withdraw === -1)) {
+                return { error: "'거래금액' 또는 '입금액/출금액' 열을 찾을 수 없습니다." };
+            }
+
+            let newTxs = [];
+            for(let i=headerIdx+1; i<rows.length; i++) {
+                const row = rows[i];
+                if(!row || !row[colIdx.date]) continue;
+
+                const date = String(row[colIdx.date]).trim();
+                
+                let contentArray = [];
+                if(colIdx.content1 !== -1 && row[colIdx.content1]) contentArray.push(String(row[colIdx.content1]).trim());
+                if(colIdx.content2 !== -1 && row[colIdx.content2]) contentArray.push(String(row[colIdx.content2]).trim());
+                const content = contentArray.join(' / ');
+                
+                let deposit = 0;
+                let withdraw = 0;
+
+                const parseMoney = (val) => {
+                    if(!val) return 0;
+                    let clean = String(val).replace(/,/g, '').replace(/원/g, '').trim();
+                    return parseInt(clean) || 0;
+                };
+
+                if (colIdx.amount !== -1) {
+                    let numAmt = parseMoney(row[colIdx.amount]);
+                    if (numAmt > 0) deposit = numAmt;
+                    else if (numAmt < 0) withdraw = Math.abs(numAmt);
+                } else {
+                    deposit = colIdx.deposit !== -1 ? Math.abs(parseMoney(row[colIdx.deposit])) : 0;
+                    withdraw = colIdx.withdraw !== -1 ? Math.abs(parseMoney(row[colIdx.withdraw])) : 0;
+                }
+
+                if (deposit === 0 && withdraw === 0) continue;
+
+                // 자동 분류 세분화
+                let category = '분류없음';
+                let matchedMember = null;
+
+                if (deposit > 0) {
+                    category = '기타수입';
+                    if(content.includes('가입')) category = '가입비';
+                    else if(content.includes('시협회')) category = '시협회비';
+                    else if(content.includes('연회비') || content.includes('협회비') || content.includes('연납')) category = '연회비';
+                    else if(content.includes('찬조') || content.includes('후원')) category = '행사찬조금';
+                    else if(content.includes('대회')) category = '대회비';
+                    else {
+                        matchedMember = state.members.find(m => content.includes(m));
+                        if(matchedMember) category = '월회비';
+                    }
+                } else if (withdraw > 0) {
+                    category = '일반지출';
+                    if(content.includes('대회')) category = '대회비';
+                    else if(content.includes('셔틀콕') || content.includes('요넥스') || content.includes('빅터') || content.includes('강산연')) category = '셔틀콕/용품';
+                    else if(content.includes('대관') || content.includes('체육관') || content.includes('초등학교') || content.includes('중학교')) category = '대관료';
+                    else if(content.includes('회식') || content.includes('치킨') || content.includes('식당') || content.includes('카페') || content.includes('커피')) category = '식대/회식';
+                }
+
+                const isDuplicate = state.transactions.some(
+                    tx => tx.date === date && tx.deposit === deposit && tx.withdraw === withdraw && tx.content === content
+                );
+                
+                if(!isDuplicate) {
+                    newTxs.push({ date, content, deposit, withdraw, category, matchedMember });
+                    
+                    // 월회비 자동 체크 로직
+                    if(category === '월회비' && matchedMember) {
+                        // 날짜에서 '월' 추출 (예: 2026.01.11 -> 1)
+                        const monthMatch = date.match(/[\.\-\/](0?[1-9]|1[012])[\.\-\/]/);
+                        if(monthMatch && monthMatch[1]) {
+                            const m = parseInt(monthMatch[1], 10);
+                            if(!state.monthlyChecks[matchedMember]) state.monthlyChecks[matchedMember] = {};
+                            state.monthlyChecks[matchedMember][m] = true;
+                        }
+                    }
+                }
+            }
+
+            if(newTxs.length > 0) {
+                state.transactions = [...state.transactions, ...newTxs].sort((a,b) => new Date(a.date) - new Date(b.date));
+                saveData();
+                return { added: newTxs.length };
+            }
+
+            return { added: 0 };
+        }
+
+        // 회원별 납부 (분류 세분화 적용)
+        function renderMembers() {
+            const tbody = document.getElementById('memberTableBody');
+            tbody.innerHTML = '';
+            
+            state.members.forEach(member => {
+                let joinFee = 0, cityFee = 0, annualFee = 0, sponsorTotal = 0;
+
+                state.transactions.forEach(tx => {
+                    if(tx.content.includes(member)) {
+                        if(tx.category === '가입비') joinFee += tx.deposit;
+                        else if(tx.category === '시협회비') cityFee += tx.deposit;
+                        else if(tx.category === '연회비') annualFee += tx.deposit;
+                        else if(tx.category === '행사찬조금') sponsorTotal += tx.deposit;
+                    }
+                });
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="fw-bold fs-6">${member}</td>
+                        <td>${joinFee > 0 ? `<span class="badge bg-success bg-opacity-75">완납 (${joinFee.toLocaleString()}원)</span>` : '<span class="text-black-50">-</span>'}</td>
+                        <td>${cityFee > 0 ? `<span class="badge bg-primary bg-opacity-75">완납 (${cityFee.toLocaleString()}원)</span>` : '<span class="text-black-50">-</span>'}</td>
+                        <td>${annualFee > 0 ? `<span class="badge bg-success bg-opacity-75">완납 (${annualFee.toLocaleString()}원)</span>` : '<span class="text-black-50">-</span>'}</td>
+                        <td>${sponsorTotal > 0 ? `<span class="text-warning-emphasis fw-bold">${sponsorTotal.toLocaleString()}원</span>` : '<span class="text-black-50">-</span>'}</td>
+                        <td><button class="btn btn-outline-secondary btn-sm" onclick="removeMember('${member}')">삭제</button></td>
+                    </tr>
+                `;
+            });
+        }
+
+        // 월별 회비 현황 탭
+        function renderMonthly() {
+            const tbody = document.getElementById('monthlyTableBody');
+            tbody.innerHTML = '';
+            
+            state.members.forEach(member => {
+                let tds = '';
+                const memberChecks = state.monthlyChecks[member] || {};
+                
+                for(let i=1; i<=12; i++) {
+                    const isChecked = memberChecks[i] ? 'checked' : '';
+                    tds += `<td><input type="checkbox" class="form-check-input check-month" onchange="toggleMonth('${member}', ${i}, this.checked)" ${isChecked}></td>`;
+                }
+                
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="fw-bold bg-light">${member}</td>
+                        ${tds}
+                    </tr>
+                `;
+            });
+        }
+
+        // 대회비 탭
+        function renderTournament() {
+            const tbody = document.getElementById('tournamentTableBody');
+            tbody.innerHTML = '';
+            
+            let tourneyIncome = 0;
+            let tourneyExpense = 0;
+            let tourneyTxs = state.transactions.filter(tx => tx.category === '대회비' || tx.content.includes('대회'));
+
+            // 최신 역순 정렬
+            const sorted = [...tourneyTxs].reverse();
+
+            sorted.forEach(tx => {
+                tourneyIncome += tx.deposit;
+                tourneyExpense += tx.withdraw;
+                
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="text-muted">${tx.date.substring(0, 16)}</td>
+                        <td class="fw-semibold">${tx.content}</td>
+                        <td class="text-end text-success fw-bold">${tx.deposit > 0 ? tx.deposit.toLocaleString() : ''}</td>
+                        <td class="text-end text-danger fw-bold">${tx.withdraw > 0 ? tx.withdraw.toLocaleString() : ''}</td>
+                    </tr>
+                `;
+            });
+
+            if(sorted.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-5">대회비 관련 내역이 없습니다. (내용에 '대회'가 포함되어야 합니다)</td></tr>`;
+            }
+
+            document.getElementById('tourneyIncomeTotal').innerText = tourneyIncome.toLocaleString() + '원';
+            document.getElementById('tourneyExpenseTotal').innerText = tourneyExpense.toLocaleString() + '원';
+        }
+
+        // 전체 내역
+        function renderTransactions() {
+            const tbody = document.getElementById('transactionTableBody');
+            const countBadge = document.getElementById('txCountBadge');
+            tbody.innerHTML = '';
+
+            const sorted = [...state.transactions].reverse();
+            countBadge.innerText = `총 ${sorted.length}건`;
+
+            sorted.forEach(tx => {
+                let badgeClass = 'bg-secondary';
+                if(tx.deposit > 0) badgeClass = 'bg-success bg-opacity-75';
+                if(tx.withdraw > 0) badgeClass = 'bg-danger bg-opacity-75';
+                
+                if(tx.category === '가입비' || tx.category === '연회비' || tx.category === '시협회비') badgeClass = 'bg-info text-dark';
+                if(tx.category === '행사찬조금') badgeClass = 'bg-warning text-dark';
+                if(tx.category === '대회비') badgeClass = 'bg-primary';
+                if(tx.category === '셔틀콕/용품' || tx.category === '대관료' || tx.category === '식대/회식') badgeClass = 'bg-danger';
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="text-muted">${tx.date.substring(0, 16)}</td>
+                        <td class="fw-semibold">${tx.content}</td>
+                        <td class="text-center"><span class="badge ${badgeClass}">${tx.category}</span></td>
+                        <td class="text-end text-success fw-bold">${tx.deposit > 0 ? tx.deposit.toLocaleString() : ''}</td>
+                        <td class="text-end text-danger fw-bold">${tx.withdraw > 0 ? tx.withdraw.toLocaleString() : ''}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        // 대시보드
+        function updateDashboard() {
+            let tIncome = 0, tExpense = 0;
+            state.transactions.forEach(tx => {
+                tIncome += tx.deposit;
+                tExpense += tx.withdraw;
+            });
+            const tBalance = tIncome - tExpense;
+
+            document.getElementById('dashTotalIncome').innerText = tIncome.toLocaleString() + '원';
+            document.getElementById('dashTotalExpense').innerText = tExpense.toLocaleString() + '원';
+            document.getElementById('dashTotalBalance').innerText = tBalance.toLocaleString() + '원';
+        }
+
+        document.addEventListener("DOMContentLoaded", loadData);
+    </script>
+</body>
+</html>
